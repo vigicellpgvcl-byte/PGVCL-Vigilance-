@@ -1,0 +1,12 @@
+{
+ "name": "pgvcl-theft-analytics",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "dev": "node scripts/dev.mjs",
+  "build": "node scripts/build.mjs",
+  "test": "node --test tests/*.test.mjs",
+  "build:static": "node scripts/static-build.mjs",
+  "build:converter": "node scripts/build-converter.mjs"
+ }
+}
