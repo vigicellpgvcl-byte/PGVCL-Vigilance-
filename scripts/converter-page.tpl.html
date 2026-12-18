@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PGVCL Dashboard - Prepare monthly data</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#eef3f8;color:#16354d;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}main{max-width:760px;margin:0 auto;background:#fff;border:1px solid #d4e0ea;border-top:5px solid #008f92;border-radius:16px;padding:clamp(20px,4vw,36px)}h1{font-size:26px;margin:0 0 6px}p{margin:8px 0;color:#536879}ol{color:#536879;padding-left:20px}label{display:block;font-weight:700;margin:20px 0 6px}input,select,button{font:inherit}input[type=file],select{width:100%;padding:10px;border:1px solid #b8c9d6;border-radius:8px;background:#fff}button{background:#165b7b;color:#fff;border:0;border-radius:9px;padding:12px 22px;font-weight:700;cursor:pointer;margin-top:14px}button:disabled{background:#9db3c1;cursor:not-allowed}.hidden{display:none}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}.metric{background:#f3f8fb;border:1px solid #d4e0ea;border-radius:10px;padding:10px 12px}.metric small{display:block;color:#536879}.metric strong{font-size:20px}.warn{display:inline-block;background:#fff4e0;border:1px solid #e29e26;border-radius:6px;padding:3px 8px;margin:3px 4px 0 0;font-size:14px;color:#7a4b00}#msg{margin-top:14px;padding:10px 14px;border-radius:8px}#msg.err{background:#fde8e8;color:#8a1c1c}#msg.ok{background:#e4f6ec;color:#17623a}progress{width:100%}</style></head>
+<body><main>
+<h1>Prepare monthly data</h1>
+<p>Choose your master Excel here. This page makes one file, <b>master-data.pgv</b>, which you upload to GitHub. Your Excel is processed on your own computer only.</p>
+<ol><li>Choose the master Excel (.xlsx) and the sheet (usually MASTER DATA).</li><li>Click <b>Check data</b> and verify the totals.</li><li>Click <b>Download master-data.pgv</b>.</li><li>In GitHub open <code>docs/data/</code>, upload this file and replace the old one, then Commit.</li></ol>
+<label for="file">Master Excel file</label><input id="file" type="file" accept=".xlsx,.xls,.csv">
+<label for="sheet">Sheet</label><select id="sheet" disabled></select>
+<button id="check" disabled>Check data</button>
+<div id="prog" class="hidden"><p id="progText"></p><progress id="bar"></progress></div>
+<div id="msg" class="hidden"></div>
+<section id="review" class="hidden"><h2 style="font-size:19px;margin:24px 0 4px">Review before download</h2><p id="src"></p><div class="metrics" id="metrics"></div><div id="warns"></div><button id="download">Download master-data.pgv</button></section>
+</main>
+<script>
+const WORKER_B64="__WORKER_B64__";
+const $=id=>document.getElementById(id),num=(n,d=0)=>Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
+const serial=n=>n?new Date(Date.UTC(1899,11,30)+n*86400000).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'not recorded';
+let worker=null,ready=null;
+function msg(t,ok){const m=$('msg');m.textContent=t;m.className=ok?'ok':'err';}
+function startWorker(){if(worker)worker.terminate();const src=new TextDecoder().decode(Uint8Array.from(atob(WORKER_B64),c=>c.charCodeAt(0)));worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
+ worker.onerror=()=>{busy(false);msg('The file could not be read. Save it again as .xlsx or CSV and retry.');};
+ worker.onmessage=async({data})=>{
+  if(data.type==='progress'){$('prog').classList.remove('hidden');$('progText').textContent=data.message;const m=/(\d+)%$/.exec(data.message);if(m){$('bar').max=100;$('bar').value=+m[1];}else $('bar').removeAttribute('value');}
+  if(data.type==='sheets'){busy(false);$('sheet').replaceChildren(...data.names.map(n=>{const o=document.createElement('option');o.value=o.textContent=n;return o;}));const pref=data.names.find(n=>n.trim().toUpperCase().replace(/[^A-Z]/g,'')==='MASTERDATA')||data.names.find(n=>!/^PIVOT$/i.test(n))||data.names[0];$('sheet').value=pref;$('sheet').disabled=false;$('check').disabled=false;}
+  if(data.type==='error'){busy(false);msg(data.message);}
+  if(data.type==='ready'){busy(false);const m=data.metadata;m.uploadedAt=new Date().toISOString();
+   try{const d=await crypto.subtle.digest('SHA-256',data.compressed);m.sha256=[...new Uint8Array(d)].map(n=>n.toString(16).padStart(2,'0')).join('');}catch{m.sha256=String(Date.now());}
+   ready={metadata:m,compressed:data.compressed};$('review').classList.remove('hidden');$('src').textContent=m.fileName+' - '+m.sheetName+' - '+m.periodLabel+' - checking dates '+serial(m.minDate)+' to '+serial(m.maxDate);
+   $('metrics').replaceChildren(...[['Source rows',num(m.rowCount)],['Checked',num(m.totals.checked)],['Detected',num(m.totals.detected)],['Actual Rs lakh',num(m.totals.assessment/100000,2)]].map(([l,v])=>{const d=document.createElement('div');d.className='metric';const s=document.createElement('small');s.textContent=l;const b=document.createElement('strong');b.textContent=v;d.append(s,b);return d;}));
+   const w=[];if(m.missingAssessment)w.push(num(m.missingAssessment)+' assessments not recorded');if(m.missingConsumer)w.push(num(m.missingConsumer)+' blank Consumer Numbers');if(m.missingDate)w.push(num(m.missingDate)+' checking dates not recorded');if(m.missingPRM)w.push(num(m.missingPRM)+' PRM months not recorded');if(m.missingSR)w.push(num(m.missingSR)+' blank SR numbers');if(m.missingOptionalColumns?.length)w.push('Optional columns not found: '+m.missingOptionalColumns.join(', '));
+   $('warns').replaceChildren(...w.map(t=>{const e=document.createElement('span');e.className='warn';e.textContent=t;return e;}));msg('Data checked. Verify the totals above, then download the file.',true);}
+ };}
+function busy(on){$('prog').classList.toggle('hidden',!on);$('file').disabled=on;$('check').disabled=on;}
+$('file').onchange=()=>{ready=null;$('review').classList.add('hidden');$('msg').className='hidden';const f=$('file').files[0];if(!f)return;$('sheet').disabled=true;$('check').disabled=true;busy(true);startWorker();worker.postMessage({action:'open',file:f});};
+$('check').onclick=()=>{ready=null;$('review').classList.add('hidden');$('msg').className='hidden';busy(true);worker.postMessage({action:'parse',sheetName:$('sheet').value});};
+$('download').onclick=()=>{if(!ready)return;const meta=new TextEncoder().encode(JSON.stringify(ready.metadata)),head=new Uint8Array(4);new DataView(head.buffer).setUint32(0,meta.length);
+ const blob=new Blob([head,meta,ready.compressed],{type:'application/octet-stream'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='master-data.pgv';document.body.append(a);a.click();a.remove();msg('master-data.pgv downloaded. Now replace it in GitHub: docs/data/master-data.pgv',true);};
+</script></body></html>
